@@ -1,36 +1,5 @@
-
-{
-  "keywords": [
-    {
-      "keyword": "サッカー中継 無料",
-      "topic": "無料で見られるサッカー中継の視聴方法",
-      "category": "サッカー",
-      "status": "pending"
-    },
-    {
-      "keyword": "プレミアリーグ 中継",
-      "topic": "プレミアリーグの視聴方法",
-      "category": "サッカー",
-      "status": "pending"
-    },
-    {
-      "keyword": "NBA 視聴 方法",
-      "topic": "NBAの視聴方法と配信サービス比較",
-      "category": "NBA",
-      "status": "pending"
-    },
-    {
-      "keyword": "プロ野球 無料 視聴",
-      "topic": "日本プロ野球の視聴方法",
-      "category": "野球",
-      "status": "pending"
-    },
-    {
-      "keyword": "MLB ライブ 中継",
-      "topic": "MLBのライブ中継と視聴方法",
-      "category": "MLB",
-      "status": "pending"
-    }
-  ]
-}
-
+[
+  {"keyword":"サッカー中継 無料","slug":"soccer-live-free","category":"サッカー"},
+  {"keyword":"プレミアリーグ 中継","slug":"premier-league-live","category":"サッカー"},
+  {"keyword":"NBA 視聴 方法","slug":"nba-watch-guide","category":"NBA"}
+]
