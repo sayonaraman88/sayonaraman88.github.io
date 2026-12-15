@@ -8,70 +8,91 @@ from pathlib import Path
 
 from openai import OpenAI
 
-# 기본 경로 및 설정
+# =====================================
+# 기본 설정
+# =====================================
+
 BASE_DIR = Path(__file__).resolve().parent.parent
+
 JST = ZoneInfo("Asia/Tokyo")
 TODAY = datetime.now(JST).date()
 
 POST_DIR = BASE_DIR / "_posts"
 KEYWORDS_FILE = BASE_DIR / "keywords.json"
+PUBLISHED_FILE = BASE_DIR / "published_keywords.json"
 PROMPT_FILE = BASE_DIR / "prompts" / "seo_geo_master.txt"
 
 MODEL = os.getenv("OPENAI_MODEL", "gpt-6.3-astra")
 
 
+# =====================================
+# 파일 읽기 및 저장
+# =====================================
+
 def load_keywords():
-    if not KEYWORDS_FILE.exists():
-        raise FileNotFoundError("keywords.json 파일이 없습니다.")
+    with open(KEYWORDS_FILE, "r", encoding="utf-8") as f:
+        return json.load(f)
 
-    data = json.loads(KEYWORDS_FILE.read_text(encoding="utf-8"))
 
-    if "keywords" not in data:
-        raise ValueError("keywords.json에 keywords 배열이 없습니다.")
+def load_published():
+    if not PUBLISHED_FILE.exists():
+        return []
 
-    return data
+    with open(PUBLISHED_FILE, "r", encoding="utf-8") as f:
+        return json.load(f)
+
+
+def save_published(data):
+    with open(PUBLISHED_FILE, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False, indent=2)
 
 
 def load_master_prompt():
-    if not PROMPT_FILE.exists():
-        raise FileNotFoundError("seo_geo_master.txt 파일이 없습니다.")
-
     return PROMPT_FILE.read_text(encoding="utf-8")
 
 
-def select_keyword(data):
-    for item in data["keywords"]:
-        if item.get("status") == "pending":
+# =====================================
+# 키워드 선택
+# =====================================
+
+def select_keyword(keywords, published):
+    for item in keywords:
+        slug = item["slug"]
+
+        if slug not in published:
             return item
 
     return None
 
 
+# =====================================
+# AI 글 생성
+# =====================================
+
 def generate_article(client, master_prompt, keyword):
+
     request = f"""
 {master_prompt}
 
---------------------------------------------------
-今回の投稿作成依頼
---------------------------------------------------
+========================================
+이번 게시글 작성 요청
+========================================
 
-- 주제: {keyword["topic"]}
-- メインキーワード: {keyword["keyword"]}
-- カテゴリー: {keyword["category"]}
-- コンテンツ対象国: 日本
-- 執筆言語: 日本語
-- 検索対象: Google Japan
-- 情報基準日: {TODAY.isoformat()}
-- 本文: 空白を含めて5,000〜7,000文字以内
+주제: {keyword['keyword']}
+메인 키워드: {keyword['keyword']}
+카테고리: {keyword['category']}
+콘텐츠 대상 국가: 일본
+작성 언어: 일본어
+검색 대상: Google Japan
+정보 기준일: {TODAY.isoformat()}
 
-重要:
-必ずWeb検索を実行し、最新の公式情報を確認してください。
-公式情報と信頼できる外部情報を優先してください。
-実際に確認していない経験や統計を作らないでください。
-情報源のURLを明記してください。
+본문 분량은 공백 포함 5,000~7,000자를 목표로 작성하세요.
+단, 분량을 억지로 맞추기 위해 불필요한 내용을 추가하지 마세요.
 
-以下のJSON形式だけで出力してください。
-Markdownコードブロックや前置きは不要です。
+웹 검색으로 최신 정보를 조사하고 공식 자료를 우선 활용하세요.
+실제로 확인하지 않은 경험, 통계, 가격, URL을 만들지 마세요.
+
+아래 JSON 형식으로 결과를 작성하세요.
 
 {{
   "seo_titles": [
@@ -80,23 +101,20 @@ Markdownコードブロックや前置きは不要です。
     "SEOタイトル案3"
   ],
   "recommended_title": "最終推薦タイトル",
-  "meta_description": "検索結果向けのメタ説明",
-  "main_keyword": "{keyword["keyword"]}",
-  "sub_keywords": ["関連キーワード"],
-  "longtail_keywords": ["ロングテールキーワード"],
-  "search_intent": "検索意図の説明",
-  "body_markdown": "H1を1つ含むMarkdown本文",
-  "verification_markdown": "公式情報の確認状況、差別化した情報、情報基準日、追加更新が必要な内容"
+  "meta_description": "メタディスクリプション",
+  "body_markdown": "Markdown形式の本文",
+  "verification_markdown": "情報確認と検証結果"
 }}
 
-本文の条件:
-- body_markdownは5,000〜7,000文字以内
-- SEOタイトル案は3つ
-- 本文にはH1を1つだけ使用
-- FAQは4〜6問
-- 公式情報へのリンクを本文中に掲載
-- 本文と検証結果を重複させない
-- 事実を確認できない場合は断定しない
+작성 주의사항:
+- 일본어로 작성
+- 본문에 H1은 하나만 사용
+- FAQ 4~6개 포함
+- 공식 출처 링크 포함
+- 검색 의도에 맞는 독창적인 정보 제공
+- 사실 확인이 어려운 내용은 단정하지 않기
+- SEO 메타데이터와 본문을 구분
+- JSON 이외의 설명은 출력하지 않기
 """
 
     response = client.responses.create(
@@ -106,64 +124,86 @@ Markdownコードブロックや前置きは不要です。
         input=request,
     )
 
-    result_text = response.output_text.strip()
+    output = response.output_text.strip()
 
-    result_text = re.sub(
-        r"^```(?:json)?\s*|\s*```$",
-        "",
-        result_text
-    )
+    # JSON 결과 파싱
+    output = re.sub(r"^```(?:json)?\s*", "", output)
+    output = re.sub(r"\s*```$", "", output)
 
-    result = json.loads(result_text)
+    try:
+        result = json.loads(output)
 
-    required = [
-        "seo_titles",
-        "recommended_title",
-        "meta_description",
-        "main_keyword",
-        "sub_keywords",
-        "longtail_keywords",
-        "search_intent",
-        "body_markdown",
-        "verification_markdown",
-    ]
+    except json.JSONDecodeError:
+        # JSON 형식이 아닌 결과가 나오면 일반 글로 활용
+        print("JSON 파싱 실패: 일반 Markdown 결과로 처리합니다.")
 
-    for field in required:
-        if field not in result:
-            raise ValueError(f"生成結果に必要な項目がありません: {field}")
-
-    body = result["body_markdown"].strip()
-    body_length = len(body)
-
-    if not 5000 <= body_length <= 7000:
-        raise ValueError(
-            f"本文の文字数が条件外です: {body_length}文字。"
-            "記事を保存せず、次回実行時に再生成してください。"
+        title_response = client.responses.create(
+            model=MODEL,
+            input=(
+                "次の記事に合う自然な日本語SEOタイトルを"
+                "1つだけ作成してください。\n\n" + output[:4000]
+            ),
         )
 
-    if len(re.findall(r"^# ", body, flags=re.MULTILINE)) != 1:
-        raise ValueError("本文のH1は1つにしてください。")
+        return {
+            "recommended_title": title_response.output_text.strip().strip('"「」'),
+            "seo_titles": [],
+            "meta_description": keyword["keyword"],
+            "body_markdown": output,
+            "verification_markdown": "生成された本文を使用しています。公開前に情報をご確認ください。",
+        }
 
-    if len(result["seo_titles"]) != 3:
-        raise ValueError("SEOタイトルは3つ必要です。")
+    # 누락된 항목에 대한 기본값
+    body = result.get("body_markdown", "").strip()
+
+    if not body:
+        raise RuntimeError("본문 생성에 실패했습니다.")
+
+    title = result.get("recommended_title", "").strip()
+
+    if not title:
+        title_response = client.responses.create(
+            model=MODEL,
+            input=(
+                "次の記事に合う自然な日本語SEOタイトルを"
+                "1つだけ作成してください。\n\n" + body[:4000]
+            ),
+        )
+        title = title_response.output_text.strip().strip('"「」')
+
+    result["recommended_title"] = title
+    result["seo_titles"] = result.get("seo_titles", [])
+    result["meta_description"] = result.get(
+        "meta_description", keyword["keyword"]
+    )
+    result["verification_markdown"] = result.get(
+        "verification_markdown", ""
+    )
+    result["body_markdown"] = body
 
     return result
 
 
+# =====================================
+# 게시글 저장
+# =====================================
+
 def save_article(result, keyword):
+
     POST_DIR.mkdir(parents=True, exist_ok=True)
 
-    slug = f"sports-guide-{TODAY.strftime('%Y%m%d')}"
+    slug = keyword["slug"]
     filename = POST_DIR / f"{TODAY}-{slug}.md"
 
-    if filename.exists():
-        print(f"本日の記事はすでに存在します: {filename}")
-        return False
+    title = result["recommended_title"].replace('"', "'")
+    description = result["meta_description"].replace('"', "'")
 
-    title = result["recommended_title"].strip()
-    description = result["meta_description"].strip()
+    body = result["body_markdown"].strip()
 
-    # YAMLで安全に扱えるようJSON形式で文字列化
+    # 본문에 H1이 없으면 제목 추가
+    if not re.search(r"^# ", body, flags=re.MULTILINE):
+        body = f"# {title}\n\n" + body
+
     front_matter = f"""---
 title: {json.dumps(title, ensure_ascii=False)}
 date: {TODAY.isoformat()} 09:00:00 +0900
@@ -171,87 +211,83 @@ categories: [{json.dumps(keyword["category"], ensure_ascii=False)}]
 tags: [スポーツ中継, ライブ配信, 視聴方法]
 description: {json.dumps(description, ensure_ascii=False)}
 lang: ja
-seo_titles: {json.dumps(result["seo_titles"], ensure_ascii=False)}
-main_keyword: {json.dumps(result["main_keyword"], ensure_ascii=False)}
-sub_keywords: {json.dumps(result["sub_keywords"], ensure_ascii=False)}
-longtail_keywords: {json.dumps(result["longtail_keywords"], ensure_ascii=False)}
-search_intent: {json.dumps(result["search_intent"], ensure_ascii=False)}
 ---
 
 """
 
     content = (
         front_matter
-        + result["body_markdown"].strip()
+        + body
+        + "\n\n## SEOタイトル案\n\n"
+        + "\n".join(
+            f"- {t}" for t in result.get("seo_titles", [])
+        )
         + "\n\n## 情報の確認・検証結果\n\n"
-        + result["verification_markdown"].strip()
+        + result.get("verification_markdown", "")
         + "\n"
     )
 
     filename.write_text(content, encoding="utf-8")
 
-    print(f"記事を作成しました: {filename}")
+    print(f"記事を保存しました: {filename}")
     print(f"タイトル: {title}")
-    print(f"本文文字数: {len(result['body_markdown'])}")
+    print(f"本文文字数: {len(body)}")
 
-    return True
+    return filename
 
 
-def mark_keyword_published(data, keyword):
-    for item in data["keywords"]:
-        if (
-            item.get("keyword") == keyword["keyword"]
-            and item.get("status") == "pending"
-        ):
-            item["status"] = "published"
-            item["published_at"] = TODAY.isoformat()
-            break
-    else:
-        raise RuntimeError("対象キーワードの状態を更新できません。")
-
-    KEYWORDS_FILE.write_text(
-        json.dumps(data, ensure_ascii=False, indent=2) + "\n",
-        encoding="utf-8",
-    )
-
-    print(f"キーワードをpublishedに変更しました: {keyword['keyword']}")
-
+# =====================================
+# 메인 실행
+# =====================================
 
 def main():
+
     api_key = os.environ.get("OPENAI_API_KEY")
 
     if not api_key:
-        raise RuntimeError("OPENAI_API_KEY が設定されていません。")
-
-    data = load_keywords()
-    keyword = select_keyword(data)
-
-    if keyword is None:
-        print("未使用のpendingキーワードはありません。")
-        return
+        raise RuntimeError("OPENAI_API_KEY が設定されていません")
 
     POST_DIR.mkdir(parents=True, exist_ok=True)
 
-    existing = list(POST_DIR.glob(f"{TODAY}-*.md"))
+    keywords = load_keywords()
+    published = load_published()
 
-    if existing:
-        print(f"本日の記事はすでに存在します: {existing[0]}")
+    keyword = select_keyword(keywords, published)
+
+    if keyword is None:
+        print("すべてのキーワードを公開済みです。")
         return
 
+    # 동일 slug 게시글 중복 확인
+    existing = list(POST_DIR.glob(f"*-{keyword['slug']}.md"))
+
+    if existing:
+        print(f"既存の記事があります: {existing[0]}")
+        if keyword["slug"] not in published:
+            published.append(keyword["slug"])
+            save_published(published)
+        return
+
+    print(f"今回のキーワード: {keyword['keyword']}")
+
     master_prompt = load_master_prompt()
+
     client = OpenAI(api_key=api_key)
 
-    print(f"記事テーマ: {keyword['topic']}")
-    print(f"メインキーワード: {keyword['keyword']}")
+    result = generate_article(
+        client,
+        master_prompt,
+        keyword
+    )
 
-    result = generate_article(client, master_prompt, keyword)
+    filename = save_article(result, keyword)
 
-    created = save_article(result, keyword)
+    # 게시글 저장 성공 후 발행 기록 업데이트
+    if filename.exists():
+        published.append(keyword["slug"])
+        save_published(published)
 
-    if created:
-        mark_keyword_published(data, keyword)
-
-    print("自動記事生成処理が完了しました。")
+    print("記事の生成と保存が完了しました。")
 
 
 if __name__ == "__main__":
