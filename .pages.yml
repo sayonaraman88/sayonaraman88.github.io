@@ -80,6 +80,12 @@ content:
           format: "yyyy-MM-dd"
         description: "실제 게시글의 최초 발행일을 선택하세요."
 
+        - name: published
+  label: 블로그에 게시하기
+  type: boolean
+  default: true
+  description: "체크하면 블로그에 공개됩니다."
+
       # ==========================
       # 대표 이미지 및 이미지 SEO
       # ==========================
