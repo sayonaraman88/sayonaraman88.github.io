@@ -18,7 +18,11 @@ title: 情報まとめ速報
 
 tagline: 知りたい情報がここにある
 
-description: >- # 最新ニュース、便利なサービス、インターネット、エンターテインメントなど、日常に役立つ情報を発信する日本語情報ブログです。
+description: >-
+  日本の最新ニュース、便利なサービス、インターネット、
+  エンターテインメントなど、日常に役立つ情報を発信する
+  日本語情報ブログです。
+  
 # Fill in the protocol & hostname for your site.
 # E.g. 'https://username.github.io', note that it does not end with a '/'.
 url: "https://sayonaraman88.github.io"
@@ -27,7 +31,7 @@ github:
   username: sayonaraman88 # change to your GitHub username
 
 twitter:
-  username: twitter_username # change to your Twitter username
+  username: 
 
 social:
   # Change to your full name.
@@ -159,7 +163,7 @@ pwa:
 paginate: 10
 
 # The base URL of your site
-baseurl: "/blog"
+baseurl: ""
 
 # ------------ The following options are not recommended to be modified ------------------
 
