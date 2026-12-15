@@ -452,12 +452,6 @@ def main():
     POST_DIR.mkdir(parents=True, exist_ok=True)
     IMAGE_DIR.mkdir(parents=True, exist_ok=True)
 
-    # 오늘 이미 게시글이 생성되었는지 확인
-    existing = list(POST_DIR.glob(f"{TODAY}-*.md"))
-
-    if existing:
-        print(f"오늘 게시글이 이미 존재합니다: {existing[0]}")
-        return
 
     # 미발행 키워드 선택
     item = select_keyword()
