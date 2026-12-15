@@ -393,7 +393,7 @@ def save_post(
     if not re.search(r"(?m)^#\s+", article):
         article = f"# {title}\n\n" + article
 
-front_matter = f"""---
+    front_matter = f"""---
 title: {json.dumps(title, ensure_ascii=False)}
 slug: {json.dumps(slug, ensure_ascii=False)}
 date: {datetime.now(JST).strftime('%Y-%m-%d %H:%M:%S %z')}
@@ -412,10 +412,7 @@ image:
 
 """
 
-
-    image_markdown = (
-        f"![{image_alt}]({image_path})"
-    )
+    image_markdown = f"![{title}]({image_url})"
 
     post_filename.write_text(
         front_matter + image_markdown + article + "\n",
