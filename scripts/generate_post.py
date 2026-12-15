@@ -2,62 +2,79 @@
 import os
 import re
 import json
+import base64
 from datetime import datetime
 from zoneinfo import ZoneInfo
 from pathlib import Path
 
 from openai import OpenAI
+from PIL import Image, ImageDraw, ImageFont
 
-# =====================================
-# 기본 설정
-# =====================================
 
-BASE_DIR = Path(__file__).resolve().parent.parent
+# ==========================================
+# 기본 경로 및 설정
+# ==========================================
+
+BASE_DIR = Path(__file__).resolve().parents[1]
 
 JST = ZoneInfo("Asia/Tokyo")
 TODAY = datetime.now(JST).date()
 
 POST_DIR = BASE_DIR / "_posts"
+IMAGE_DIR = BASE_DIR / "assets" / "img" / "posts"
+
 KEYWORDS_FILE = BASE_DIR / "keywords.json"
 PUBLISHED_FILE = BASE_DIR / "published_keywords.json"
 PROMPT_FILE = BASE_DIR / "prompts" / "seo_geo_master.txt"
 
 MODEL = os.getenv("OPENAI_MODEL", "gpt-6.3-astra")
+IMAGE_MODEL = os.getenv("OPENAI_IMAGE_MODEL", "gpt-image-2.5-flare")
+
+IMAGE_WIDTH = 1200
+IMAGE_HEIGHT = 675
 
 
-# =====================================
-# 파일 읽기 및 저장
-# =====================================
+# ==========================================
+# 파일 및 키워드 관리
+# ==========================================
 
 def load_keywords():
-    with open(KEYWORDS_FILE, "r", encoding="utf-8") as f:
-        return json.load(f)
+    if not KEYWORDS_FILE.exists():
+        raise FileNotFoundError("keywords.json 파일을 찾을 수 없습니다.")
+
+    data = json.loads(KEYWORDS_FILE.read_text(encoding="utf-8"))
+
+    if not isinstance(data, list):
+        raise ValueError("keywords.json은 배열 형식이어야 합니다.")
+
+    return data
 
 
 def load_published():
     if not PUBLISHED_FILE.exists():
+        PUBLISHED_FILE.write_text("[]", encoding="utf-8")
         return []
 
-    with open(PUBLISHED_FILE, "r", encoding="utf-8") as f:
-        return json.load(f)
+    try:
+        data = json.loads(PUBLISHED_FILE.read_text(encoding="utf-8"))
+        return data if isinstance(data, list) else []
+    except json.JSONDecodeError:
+        return []
 
 
-def save_published(data):
-    with open(PUBLISHED_FILE, "w", encoding="utf-8") as f:
-        json.dump(data, f, ensure_ascii=False, indent=2)
+def select_keyword():
+    keywords = load_keywords()
+    published = load_published()
 
-
-def load_master_prompt():
-    return PROMPT_FILE.read_text(encoding="utf-8")
-
-
-# =====================================
-# 키워드 선택
-# =====================================
-
-def select_keyword(keywords, published):
     for item in keywords:
-        slug = item["slug"]
+        if not isinstance(item, dict):
+            continue
+
+        slug = item.get("slug")
+        keyword = item.get("keyword")
+
+        if not slug or not keyword:
+            continue
 
         if slug not in published:
             return item
@@ -65,228 +82,441 @@ def select_keyword(keywords, published):
     return None
 
 
-# =====================================
-# AI 글 생성
-# =====================================
+# ==========================================
+# 게시글 작성
+# ==========================================
 
-def generate_article(client, master_prompt, keyword):
+def clean_markdown(text):
+    text = text.strip()
+    text = re.sub(r"^```(?:markdown)?\s*", "", text)
+    text = re.sub(r"\s*```$", "", text)
+    return text.strip()
+
+
+def generate_article(client, keyword, category):
+    if not PROMPT_FILE.exists():
+        raise FileNotFoundError(
+            "prompts/seo_geo_master.txt 파일을 찾을 수 없습니다."
+        )
+
+    master_prompt = PROMPT_FILE.read_text(encoding="utf-8")
 
     request = f"""
 {master_prompt}
 
-========================================
-이번 게시글 작성 요청
-========================================
+【今回の記事の指定】
 
-주제: {keyword['keyword']}
-메인 키워드: {keyword['keyword']}
-카테고리: {keyword['category']}
-콘텐츠 대상 국가: 일본
-작성 언어: 일본어
-검색 대상: Google Japan
-정보 기준일: {TODAY.isoformat()}
+対象キーワード: {keyword}
+記事カテゴリー: {category}
+情報確認日: {TODAY}
 
-본문 분량은 공백 포함 5,000~7,000자를 목표로 작성하세요.
-단, 분량을 억지로 맞추기 위해 불필요한 내용을 추가하지 마세요.
+【最終出力ルール】
 
-웹 검색으로 최신 정보를 조사하고 공식 자료를 우선 활용하세요.
-실제로 확인하지 않은 경험, 통계, 가격, URL을 만들지 마세요.
-
-아래 JSON 형식으로 결과를 작성하세요.
-
-{{
-  "seo_titles": [
-    "SEOタイトル案1",
-    "SEOタイトル案2",
-    "SEOタイトル案3"
-  ],
-  "recommended_title": "最終推薦タイトル",
-  "meta_description": "メタディスクリプション",
-  "body_markdown": "Markdown形式の本文",
-  "verification_markdown": "情報確認と検証結果"
-}}
-
-작성 주의사항:
-- 일본어로 작성
-- 본문에 H1은 하나만 사용
-- FAQ 4~6개 포함
-- 공식 출처 링크 포함
-- 검색 의도에 맞는 독창적인 정보 제공
-- 사실 확인이 어려운 내용은 단정하지 않기
-- SEO 메타데이터와 본문을 구분
-- JSON 이외의 설명은 출력하지 않기
+- 上記マスタープロンプトのSEO・GEO・E-E-A-T方針を守ること。
+- 日本語で記事を作成すること。
+- 記事本文の最初に、推奨タイトルをH1で1つだけ記載すること。
+- H1の形式は「# 記事タイトル」とすること。
+- タイトル候補や執筆者向けの説明は本文に含めないこと。
+- Markdown形式で出力すること。
+- Web検索で最新情報を確認し、公式情報を優先すること。
+- 確認できない料金・配信予定・統計・URLを作らないこと。
+- 実在しない体験談や独自調査結果を捏造しないこと。
+- 記事本文だけを出力すること。
+- JSON形式にはしないこと。
+- コードブロックで囲まないこと。
 """
 
-response = client.responses.create(
-    model=MODEL,
-    tools=[{"type": "web_search"}],
-    input=request,
-)
+    response = client.responses.create(
+        model=MODEL,
+        tools=[{"type": "web_search"}],
+        input=request,
+    )
 
-    output = response.output_text.strip()
+    article = clean_markdown(response.output_text)
 
-    # JSON 결과 파싱
-    output = re.sub(r"^```(?:json)?\s*", "", output)
-    output = re.sub(r"\s*```$", "", output)
+    if len(article) < 500:
+        raise RuntimeError("生成された記事が短すぎます。")
 
-    try:
-        result = json.loads(output)
+    return article
 
-    except json.JSONDecodeError:
-        # JSON 형식이 아닌 결과가 나오면 일반 글로 활용
-        print("JSON 파싱 실패: 일반 Markdown 결과로 처리합니다.")
 
-        title_response = client.responses.create(
-            model=MODEL,
-            input=(
-                "次の記事に合う自然な日本語SEOタイトルを"
-                "1つだけ作成してください。\n\n" + output[:4000]
-            ),
+# ==========================================
+# 記事タイトル・説明文の取得
+# ==========================================
+
+def extract_title(client, article):
+    match = re.search(r"(?m)^#\s+(.+?)\s*$", article)
+
+    if match:
+        return match.group(1).strip()
+
+    response = client.responses.create(
+        model=MODEL,
+        input=(
+            "次の記事に最も適した自然な日本語SEOタイトルを"
+            "1つだけ作成してください。説明や記号は不要です。\n\n"
+            + article[:4000]
+        ),
+    )
+
+    title = response.output_text.strip()
+    title = title.strip('"「」『』')
+
+    return title or "スポーツ最新情報と視聴ガイド"
+
+
+def make_description(article):
+    text = re.sub(r"(?m)^#+\s*", "", article)
+    text = re.sub(r"!\[.*?\]\(.*?\)", "", text)
+    text = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", text)
+    text = re.sub(r"[*_`>#|]", "", text)
+    text = re.sub(r"\s+", " ", text).strip()
+
+    return text[:150]
+
+
+# ==========================================
+# 日本語タイトルの画像合成
+# ==========================================
+
+def find_japanese_font():
+    font_paths = [
+        "/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc",
+        "/usr/share/fonts/truetype/noto/NotoSansCJK-Bold.ttc",
+        "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+    ]
+
+    for path in font_paths:
+        if Path(path).exists():
+            return path
+
+    raise FileNotFoundError(
+        "日本語フォントがありません。GitHub Actionsの"
+        "fonts-noto-cjkインストール設定を確認してください。"
+    )
+
+
+def wrap_japanese_text(draw, text, font, max_width):
+    lines = []
+    current = ""
+
+    for char in text:
+        candidate = current + char
+
+        if current and draw.textlength(candidate, font=font) > max_width:
+            lines.append(current)
+            current = char
+        else:
+            current = candidate
+
+    if current:
+        lines.append(current)
+
+    return lines
+
+
+def add_title_to_image(image_path, title, category):
+    image = Image.open(image_path).convert("RGB")
+
+    # 16:9 비율로 정확하게 맞춤
+    image = image.resize(
+        (IMAGE_WIDTH, IMAGE_HEIGHT),
+        Image.Resampling.LANCZOS
+    )
+
+    overlay = Image.new("RGBA", image.size, (0, 0, 0, 0))
+    overlay_draw = ImageDraw.Draw(overlay)
+
+    # 하단으로 갈수록 어두워지는 그라데이션
+    for y in range(300, IMAGE_HEIGHT):
+        alpha = int(190 * (y - 300) / (IMAGE_HEIGHT - 300))
+        overlay_draw.line(
+            (0, y, IMAGE_WIDTH, y),
+            fill=(0, 0, 0, alpha)
         )
 
-        return {
-            "recommended_title": title_response.output_text.strip().strip('"「」'),
-            "seo_titles": [],
-            "meta_description": keyword["keyword"],
-            "body_markdown": output,
-            "verification_markdown": "生成された本文を使用しています。公開前に情報をご確認ください。",
-        }
+    image = Image.alpha_composite(
+        image.convert("RGBA"),
+        overlay
+    )
 
-    # 누락된 항목에 대한 기본값
-    body = result.get("body_markdown", "").strip()
+    draw = ImageDraw.Draw(image)
+    font_path = find_japanese_font()
 
-    if not body:
-        raise RuntimeError("본문 생성에 실패했습니다.")
+    # 카테고리 표시
+    category_font = ImageFont.truetype(font_path, 27)
 
-    title = result.get("recommended_title", "").strip()
+    draw.rounded_rectangle(
+        (65, 385, 65 + 12, 425),
+        radius=5,
+        fill=(255, 195, 45, 255)
+    )
 
-    if not title:
-        title_response = client.responses.create(
-            model=MODEL,
-            input=(
-                "次の記事に合う自然な日本語SEOタイトルを"
-                "1つだけ作成してください。\n\n" + body[:4000]
-            ),
+    draw.text(
+        (92, 385),
+        category,
+        font=category_font,
+        fill=(255, 220, 120, 255)
+    )
+
+    # 제목 길이에 맞춰 글자 크기 조절
+    selected_font = None
+    selected_lines = []
+
+    for size in range(62, 29, -2):
+        font = ImageFont.truetype(font_path, size)
+        lines = wrap_japanese_text(
+            draw,
+            title,
+            font,
+            1060
         )
-        title = title_response.output_text.strip().strip('"「」')
 
-    result["recommended_title"] = title
-    result["seo_titles"] = result.get("seo_titles", [])
-    result["meta_description"] = result.get(
-        "meta_description", keyword["keyword"]
+        if len(lines) <= 3:
+            selected_font = font
+            selected_lines = lines
+            break
+
+    if selected_font is None:
+        selected_font = ImageFont.truetype(font_path, 30)
+        selected_lines = wrap_japanese_text(
+            draw,
+            title,
+            selected_font,
+            1060
+        )
+
+    # 제목을 이미지에 정확하게 합성
+    draw.multiline_text(
+        (65, 450),
+        "\n".join(selected_lines),
+        font=selected_font,
+        fill=(255, 255, 255, 255),
+        spacing=12,
+        stroke_width=2,
+        stroke_fill=(0, 0, 0, 180)
     )
-    result["verification_markdown"] = result.get(
-        "verification_markdown", ""
+
+    image.convert("RGB").save(
+        image_path,
+        format="JPEG",
+        quality=92,
+        optimize=True
     )
-    result["body_markdown"] = body
-
-    return result
 
 
-# =====================================
-# 게시글 저장
-# =====================================
+# ==========================================
+# AI 대표 이미지 생성
+# ==========================================
 
-def save_article(result, keyword):
+def generate_featured_image(
+    client,
+    title,
+    keyword,
+    category,
+    image_path
+):
+    image_prompt = f"""
+Create a premium editorial-style sports blog cover image.
 
+Article title: {title}
+Main keyword: {keyword}
+Category: {category}
+
+Visual direction:
+- Professional Japanese sports information magazine design.
+- Visually relevant to the article title and keyword.
+- Dramatic but realistic sports photography.
+- High-quality lighting and composition.
+- Strong visual focal point.
+- Suitable for a professional Japanese sports blog.
+- Clean composition with enough darker space near the bottom
+  for a title overlay.
+- Make the scene visually specific to the sports topic.
+- No real team logos, no trademarks, no watermarks.
+- Do not draw any text, letters, numbers or typography.
+- The Japanese title will be added separately.
+
+Landscape 16:9 composition.
+High quality, professional editorial photography.
+"""
+
+    result = client.images.generate(
+        model=IMAGE_MODEL,
+        prompt=image_prompt,
+        size="1536x864",
+        quality="high",
+        output_format="png",
+    )
+
+    if not result.data or not result.data[0].b64_json:
+        raise RuntimeError("이미지 생성 결과를 받지 못했습니다.")
+
+    image_bytes = base64.b64decode(
+        result.data[0].b64_json
+    )
+
+    image_path.parent.mkdir(parents=True, exist_ok=True)
+    image_path.write_bytes(image_bytes)
+
+    # 이미지 위에 일본어 제목을 정확하게 삽입
+    add_title_to_image(
+        image_path,
+        title,
+        category
+    )
+
+    print(f"대표 이미지 생성 완료: {image_path}")
+
+
+# ==========================================
+# 게시글 및 발행 기록 저장
+# ==========================================
+
+def save_post(
+    title,
+    description,
+    article,
+    category,
+    slug,
+    image_filename
+):
     POST_DIR.mkdir(parents=True, exist_ok=True)
 
-    slug = keyword["slug"]
-    filename = POST_DIR / f"{TODAY}-{slug}.md"
+    post_filename = POST_DIR / (
+        f"{TODAY}-sports-guide-{slug}.md"
+    )
 
-    title = result["recommended_title"].replace('"', "'")
-    description = result["meta_description"].replace('"', "'")
+    image_url = f"/assets/img/posts/{image_filename}"
 
-    body = result["body_markdown"].strip()
-
-    # 본문에 H1이 없으면 제목 추가
-    if not re.search(r"^# ", body, flags=re.MULTILINE):
-        body = f"# {title}\n\n" + body
+    # 기존 H1이 있다면 그대로 사용
+    if not re.search(r"(?m)^#\s+", article):
+        article = f"# {title}\n\n" + article
 
     front_matter = f"""---
 title: {json.dumps(title, ensure_ascii=False)}
 date: {TODAY.isoformat()} 09:00:00 +0900
-categories: [{json.dumps(keyword["category"], ensure_ascii=False)}]
+categories: [{json.dumps(category, ensure_ascii=False)}]
 tags: [スポーツ中継, ライブ配信, 視聴方法]
 description: {json.dumps(description, ensure_ascii=False)}
 lang: ja
+image:
+  path: {image_url}
+  alt: {json.dumps(title, ensure_ascii=False)}
 ---
 
 """
 
-    content = (
-        front_matter
-        + body
-        + "\n\n## SEOタイトル案\n\n"
-        + "\n".join(
-            f"- {t}" for t in result.get("seo_titles", [])
-        )
-        + "\n\n## 情報の確認・検証結果\n\n"
-        + result.get("verification_markdown", "")
-        + "\n"
+    image_markdown = (
+        f"![{title}]({image_url})\n\n"
     )
 
-    filename.write_text(content, encoding="utf-8")
+    post_filename.write_text(
+        front_matter + image_markdown + article + "\n",
+        encoding="utf-8"
+    )
 
-    print(f"記事を保存しました: {filename}")
-    print(f"タイトル: {title}")
-    print(f"本文文字数: {len(body)}")
+    print(f"게시글 저장 완료: {post_filename}")
 
-    return filename
+    return post_filename
 
 
-# =====================================
+def mark_as_published(slug):
+    published = load_published()
+
+    if slug not in published:
+        published.append(slug)
+
+    PUBLISHED_FILE.write_text(
+        json.dumps(
+            published,
+            ensure_ascii=False,
+            indent=2
+        ),
+        encoding="utf-8"
+    )
+
+    print(f"발행 기록 저장 완료: {slug}")
+
+
+# ==========================================
 # 메인 실행
-# =====================================
+# ==========================================
 
 def main():
-
     api_key = os.environ.get("OPENAI_API_KEY")
 
     if not api_key:
-        raise RuntimeError("OPENAI_API_KEY が設定されていません")
+        raise RuntimeError("OPENAI_API_KEY가 설정되지 않았습니다.")
 
     POST_DIR.mkdir(parents=True, exist_ok=True)
+    IMAGE_DIR.mkdir(parents=True, exist_ok=True)
 
-    keywords = load_keywords()
-    published = load_published()
-
-    keyword = select_keyword(keywords, published)
-
-    if keyword is None:
-        print("すべてのキーワードを公開済みです。")
-        return
-
-    # 동일 slug 게시글 중복 확인
-    existing = list(POST_DIR.glob(f"*-{keyword['slug']}.md"))
+    # 오늘 이미 게시글이 생성되었는지 확인
+    existing = list(POST_DIR.glob(f"{TODAY}-*.md"))
 
     if existing:
-        print(f"既存の記事があります: {existing[0]}")
-        if keyword["slug"] not in published:
-            published.append(keyword["slug"])
-            save_published(published)
+        print(f"오늘 게시글이 이미 존재합니다: {existing[0]}")
         return
 
-    print(f"今回のキーワード: {keyword['keyword']}")
+    # 미발행 키워드 선택
+    item = select_keyword()
 
-    master_prompt = load_master_prompt()
+    if not item:
+        print("발행할 미사용 키워드가 없습니다.")
+        return
+
+    keyword = item["keyword"]
+    slug = item["slug"]
+    category = item.get("category", "スポーツ")
+
+    print(f"이번 키워드: {keyword}")
+    print(f"카테고리: {category}")
 
     client = OpenAI(api_key=api_key)
 
-    result = generate_article(
+    # 1. 게시글 작성
+    article = generate_article(
         client,
-        master_prompt,
-        keyword
+        keyword,
+        category
     )
 
-    filename = save_article(result, keyword)
+    # 2. 제목 및 설명 추출
+    title = extract_title(client, article)
+    description = make_description(article)
 
-    # 게시글 저장 성공 후 발행 기록 업데이트
-    if filename.exists():
-        published.append(keyword["slug"])
-        save_published(published)
+    print(f"게시글 제목: {title}")
 
-    print("記事の生成と保存が完了しました。")
+    # 3. 대표 이미지 생성
+    image_filename = (
+        f"{TODAY}-sports-guide-{slug}.jpg"
+    )
+
+    image_path = IMAGE_DIR / image_filename
+
+    generate_featured_image(
+        client,
+        title,
+        keyword,
+        category,
+        image_path
+    )
+
+    # 4. 게시글 저장
+    save_post(
+        title,
+        description,
+        article,
+        category,
+        slug,
+        image_filename
+    )
+
+    # 5. 발행 완료 기록
+    mark_as_published(slug)
+
+    print("자동 게시글 및 대표 이미지 생성 완료!")
 
 
 if __name__ == "__main__":
