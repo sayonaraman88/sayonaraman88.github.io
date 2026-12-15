@@ -1,0 +1,45 @@
+content:
+  - name: tabs
+    label: Tabs
+    type: collection
+    path: _tabs
+    operations:
+      create: false
+    fields:
+      - name: layout
+        type: string
+      - name: icon
+        type: string
+      - name: order
+        type: number
+      - name: body
+        type: rich-text
+
+  - name: contact
+    label: Contact Options
+    type: file
+    path: _data/contact.yml
+    list: true
+    fields:
+      - name: type
+        type: string
+      - name: icon
+        type: string
+      - name: noblank
+        type: boolean
+
+  - name: sharing
+    label: Sharing Options
+    type: file
+    path: _data/share.yml
+    fields:
+      - name: platforms
+        type: object
+        list: true
+        fields:
+          - name: type
+            type: string
+          - name: icon
+            type: string
+          - name: link
+            type: string
