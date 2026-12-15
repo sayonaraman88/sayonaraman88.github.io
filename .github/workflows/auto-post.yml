@@ -1,1 +1,61 @@
 
+name: Auto Generate Sports Blog
+
+on:
+  schedule:
+    # 매일 오전 9시 (한국/일본 시간)
+    - cron: "0 0 * * *"
+
+  # GitHub에서 수동 실행도 가능
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: auto-sports-blog
+  cancel-in-progress: false
+
+jobs:
+  generate:
+    runs-on: ubuntu-latest
+
+    steps:
+      # 저장소 가져오기
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      # Python 설치
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      # OpenAI 라이브러리 설치
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install openai
+
+      # ChatGPT API로 글 작성
+      - name: Generate Japanese sports article
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          OPENAI_MODEL: gpt-6.3-astra
+        run: python scripts/generate_post.py
+
+      # 생성된 글 자동 저장 및 발행
+      - name: Commit and push article
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git add _posts/
+
+          if git diff --cached --quiet; then
+            echo "새로운 글이 없습니다."
+          else
+            git commit -m "Auto publish Japanese sports article"
+            git push
+          fi
+
