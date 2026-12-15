@@ -1,3 +1,4 @@
+
 media:
   input: assets/img/posts
   output: /assets/img/posts
@@ -80,11 +81,11 @@ content:
           format: "yyyy-MM-dd"
         description: "실제 게시글의 최초 발행일을 선택하세요."
 
-        - name: published
-  label: 블로그에 게시하기
-  type: boolean
-  default: true
-  description: "체크하면 블로그에 공개됩니다."
+      - name: published
+        label: 블로그에 게시하기
+        type: boolean
+        default: true
+        description: "체크하면 블로그에 공개됩니다. 해제하면 공개되지 않습니다."
 
       # ==========================
       # 대표 이미지 및 이미지 SEO
@@ -94,7 +95,6 @@ content:
         label: 대표 썸네일 이미지 설정
         type: object
         fields:
-
           - name: path
             label: 대표 이미지 업로드
             type: image
@@ -106,14 +106,8 @@ content:
             description: "이미지가 어떤 내용을 보여주는지 자연스럽게 설명하세요."
 
       # ==========================
-      # 게시글 공개 및 관리
+      # 게시글 관리
       # ==========================
-
-      - name: published
-        label: 게시글 공개 여부
-        type: boolean
-        default: true
-        description: "활성화하면 공개 발행됩니다. 비활성화하면 일반 배포에서 제외됩니다."
 
       - name: pin
         label: 홈페이지 상단 고정
@@ -139,6 +133,7 @@ content:
         type: rich-text
         required: true
         description: "H2, H3 소제목, 핵심 요약, 표, 이미지, 내부 링크, FAQ 및 참고 출처를 활용하세요."
+
         options:
           format: markdown
           switcher: true
