@@ -117,12 +117,11 @@ def generate_article(client, master_prompt, keyword):
 - JSON 이외의 설명은 출력하지 않기
 """
 
-    response = client.responses.create(
-        model=MODEL,
-        tools=[{"type": "web_search"}],
-        text={"format": {"type": "json_object"}},
-        input=request,
-    )
+response = client.responses.create(
+    model=MODEL,
+    tools=[{"type": "web_search"}],
+    input=request,
+)
 
     output = response.output_text.strip()
 
