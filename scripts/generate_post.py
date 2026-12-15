@@ -414,7 +414,7 @@ image:
 
 
     image_markdown = (
-        f"![{title}]({image_url})\n\n"
+        f"![{image_alt}]({image_path})"
     )
 
     post_filename.write_text(
