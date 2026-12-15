@@ -1,45 +1,19 @@
+media:
+  input: assets/uploads
+  output: /assets/uploads
 content:
-  - name: tabs
-    label: Tabs
+  - name: posts
+    label: Posts
     type: collection
-    path: _tabs
-    operations:
-      create: false
+    path: _posts
+    filename: '{year}-{month}-{day}-{primary}.md'
     fields:
-      - name: layout
-        type: string
-      - name: icon
-        type: string
-      - name: order
-        type: number
+      - { name: title, type: string, required: true }
+      - { name: layout, type: string, default: post }
+      - { name: published, type: boolean, default: true }
       - name: body
         type: rich-text
-
-  - name: contact
-    label: Contact Options
-    type: file
-    path: _data/contact.yml
-    list: true
-    fields:
-      - name: type
-        type: string
-      - name: icon
-        type: string
-      - name: noblank
-        type: boolean
-
-  - name: sharing
-    label: Sharing Options
-    type: file
-    path: _data/share.yml
-    fields:
-      - name: platforms
-        type: object
-        list: true
-        fields:
-          - name: type
-            type: string
-          - name: icon
-            type: string
-          - name: link
-            type: string
+        options:
+          preserve:
+            - { start: '{{', end: '}}' }
+            - { start: '{%', end: '%}' }
