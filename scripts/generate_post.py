@@ -393,19 +393,25 @@ def save_post(
     if not re.search(r"(?m)^#\s+", article):
         article = f"# {title}\n\n" + article
 
-    front_matter = f"""---
+front_matter = f"""---
 title: {json.dumps(title, ensure_ascii=False)}
-date: {TODAY.isoformat()} 09:00:00 +0900
+slug: {json.dumps(slug, ensure_ascii=False)}
+date: {datetime.now(JST).strftime('%Y-%m-%d %H:%M:%S %z')}
 categories: [{json.dumps(category, ensure_ascii=False)}]
 tags: [スポーツ中継, ライブ配信, 視聴方法]
 description: {json.dumps(description, ensure_ascii=False)}
 lang: ja
+published: true
+pin: false
+toc: true
+comments: false
 image:
   path: {image_url}
   alt: {json.dumps(title, ensure_ascii=False)}
 ---
 
 """
+
 
     image_markdown = (
         f"![{title}]({image_url})\n\n"
