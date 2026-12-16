@@ -3,14 +3,11 @@ name: Auto Generate Sports Blog
 
 on:
   schedule:
-    # 5분마다 발행 가능 시점인지 확인
     - cron: "*/5 * * * *"
-
-  # GitHub에서 수동 실행 가능
   workflow_dispatch:
 
 permissions:
-  actions: read
+  actions: write
   contents: write
 
 concurrency:
@@ -24,88 +21,98 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
-      # 마지막 성공 발행으로부터 25시간 1분 경과 여부 확인
       - name: Check publishing interval
         id: interval
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GITHUB_REPOSITORY: ${{ github.repository }}
         run: |
-          LAST_SUCCESS=$(gh api \
-            "repos/${GITHUB_REPOSITORY}/actions/workflows/auto-post.yml/runs?status=success&per_page=1" \
-            --jq '.workflow_runs[0].updated_at // empty')
+          FILE=".github/last-published.txt"
 
-          if [ -z "$LAST_SUCCESS" ]; then
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
             echo "ready=true" >> "$GITHUB_OUTPUT"
-            echo "이전 성공 기록이 없습니다. 발행을 진행합니다."
+            exit 0
+          fi
+
+          if [ ! -f "$FILE" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          LAST=$(cat "$FILE")
+          LAST_TS=$(date -d "$LAST" +%s)
+          NOW=$(date -u +%s)
+          ELAPSED=$((NOW - LAST_TS))
+
+          if [ "$ELAPSED" -ge 90360 ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
           else
-            export LAST_SUCCESS
-
-            python - <<'PY'
-          import os
-          from datetime import datetime, timezone, timedelta
-
-          last_success = datetime.fromisoformat(
-              os.environ["LAST_SUCCESS"].replace("Z", "+00:00")
-          )
-
-          now = datetime.now(timezone.utc)
-          interval = timedelta(hours=25, minutes=1)
-          elapsed = now - last_success
-          remaining = interval - elapsed
-
-          if elapsed >= interval:
-              print("ready=true")
-              print("발행 가능: 25시간 1분 경과")
-              ready = "true"
-          else:
-              print("ready=false")
-              print(f"아직 발행 시간이 아닙니다. 남은 시간: {remaining}")
-              ready = "false"
-
-          with open(os.environ["GITHUB_OUTPUT"], "a") as f:
-              f.write(f"ready={ready}\n")
-          PY
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "남은 시간: $((90360 - ELAPSED))초"
           fi
 
       - name: Set up Python
-        if: steps.interval.outputs.ready == 'true' || github.event_name == 'workflow_dispatch'
+        if: steps.interval.outputs.ready == 'true'
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
 
       - name: Install Japanese fonts
-        if: steps.interval.outputs.ready == 'true' || github.event_name == 'workflow_dispatch'
+        if: steps.interval.outputs.ready == 'true'
         run: |
           sudo apt-get update
           sudo apt-get install -y fonts-noto-cjk
 
       - name: Install dependencies
-        if: steps.interval.outputs.ready == 'true' || github.event_name == 'workflow_dispatch'
+        if: steps.interval.outputs.ready == 'true'
         run: |
           python -m pip install --upgrade pip
           pip install --upgrade openai pillow
 
-      - name: Generate Japanese sports article and image
-        if: steps.interval.outputs.ready == 'true' || github.event_name == 'workflow_dispatch'
+      - name: Generate article and image
+        if: steps.interval.outputs.ready == 'true'
         env:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           OPENAI_MODEL: gpt-6.3-astra
           OPENAI_IMAGE_MODEL: gpt-image-2.5-flare
         run: python scripts/generate_post.py
 
-      - name: Commit and push article and image
-        if: steps.interval.outputs.ready == 'true' || github.event_name == 'workflow_dispatch'
+      - name: Check generated files
+        if: steps.interval.outputs.ready == 'true'
+        id: changes
+        run: |
+          git add -A
+
+          if git diff --cached --quiet; then
+            echo "published=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "published=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Commit and push
+        if: steps.changes.outputs.published == 'true'
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-          git add -A
+          git commit -m "Auto publish Japanese sports article with image"
+          git push
 
-          if git diff --cached --quiet; then
-            echo "새로운 게시글이 없습니다."
-          else
-            git commit -m "Auto publish Japanese sports article with image"
-            git push
-          fi
+      - name: Record publishing time
+        if: steps.changes.outputs.published == 'true'
+        run: |
+          date -u +"%Y-%m-%dT%H:%M:%SZ" > .github/last-published.txt
+
+          git add .github/last-published.txt
+          git commit -m "Update last publishing time"
+          git push
+
+      - name: Trigger GitHub Pages deployment
+        if: steps.changes.outputs.published == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh api \
+            --method POST \
+            "repos/${GITHUB_REPOSITORY}/actions/workflows/pages-deploy.yml/dispatches" \
+            -f ref=main
