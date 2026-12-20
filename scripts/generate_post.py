@@ -341,13 +341,13 @@ Landscape 16:9 composition.
 High quality, professional editorial photography.
 """
 
-result = client.images.generate(
-    model=IMAGE_MODEL,
-    prompt=image_prompt,
-    size="1536x864",
-    quality="medium",
-    output_format="jpeg",
-)
+    result = client.images.generate(
+        model=IMAGE_MODEL,
+        prompt=image_prompt,
+        size="1536x864",
+        quality="medium",
+        output_format="jpeg",
+    )
 
     if not result.data or not result.data[0].b64_json:
         raise RuntimeError("이미지 생성 결과를 받지 못했습니다.")
