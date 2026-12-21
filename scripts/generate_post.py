@@ -149,7 +149,7 @@ def generate_article(client, keyword, category):
     response = client.responses.create(
         model=MODEL,
         tools=[{"type": "web_search", "search_context_size": "low"}],
-        max_tool_calls=5,
+        max_tool_calls=4,
         input=request,
     )
 
@@ -190,7 +190,7 @@ def revalidate_article(client, article, keyword, category):
     response = client.responses.create(
         model=MODEL,
         tools=[{"type": "web_search", "search_context_size": "low"}],
-        max_tool_calls=3,
+        max_tool_calls=2,
         input=request,
     )
     print_token_usage("발행 직전 최신 정보 재검증", response)
