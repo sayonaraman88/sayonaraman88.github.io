@@ -92,6 +92,26 @@ def clean_markdown(text):
     text = re.sub(r"\s*```$", "", text)
     return text.strip()
 
+def print_token_usage(label, response):
+    usage = getattr(response, "usage", None)
+    if not usage:
+        print(f"[사용량] {label}: 토큰 정보를 받지 못했습니다.")
+        return
+
+    input_tokens = getattr(usage, "input_tokens", 0) or 0
+    output_tokens = getattr(usage, "output_tokens", 0) or 0
+    total_tokens = getattr(usage, "total_tokens", 0) or 0
+
+    print(f"[사용량] {label}")
+    print(f"  입력 토큰: {input_tokens:,}")
+    print(f"  출력 토큰: {output_tokens:,}")
+    print(f"  합계 토큰: {total_tokens:,}")
+
+    input_details = getattr(usage, "input_tokens_details", None)
+    cached_tokens = getattr(input_details, "cached_tokens", 0) if input_details else 0
+    if cached_tokens:
+        print(f"  캐시 입력 토큰: {cached_tokens:,}")
+
 
 def generate_article(client, keyword, category):
     if not PROMPT_FILE.exists():
@@ -128,10 +148,12 @@ def generate_article(client, keyword, category):
 
     response = client.responses.create(
         model=MODEL,
-        tools=[{"type": "web_search"}],
+        tools=[{"type": "web_search", "search_context_size": "low"}],
+        max_tool_calls=2,
         input=request,
     )
 
+    print_token_usage("게시글 생성", response)
     article = clean_markdown(response.output_text)
 
     if len(article) < 500:
@@ -159,6 +181,7 @@ def extract_title(client, article):
         ),
     )
 
+    print_token_usage("제목 생성", response)
     title = response.output_text.strip()
     title = title.strip('"「」『』')
 
