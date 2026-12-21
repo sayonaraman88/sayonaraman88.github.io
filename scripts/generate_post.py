@@ -149,17 +149,62 @@ def generate_article(client, keyword, category):
     response = client.responses.create(
         model=MODEL,
         tools=[{"type": "web_search", "search_context_size": "low"}],
-        max_tool_calls=2,
+        max_tool_calls=5,
         input=request,
     )
 
-    print_token_usage("게시글 생성", response)
+    print_token_usage("게시글 생성・공식 자료 조사", response)
     article = clean_markdown(response.output_text)
 
     if len(article) < 500:
         raise RuntimeError("生成された記事が短すぎます。")
 
     return article
+
+
+def revalidate_article(client, article, keyword, category):
+    """발행 직전 변동 정보와 공식 출처 링크를 다시 확인한다."""
+    request = f"""
+あなたは公開直前のファクトチェッカーです。
+以下の記事を情報確認日 {datetime.now(JST).date()} 時点で、必ずWeb検索して再検証してください。
+
+対象キーワード: {keyword}
+カテゴリー: {category}
+
+特に試合日程・開始時刻・延期中止、放送局・配信サービス・放映権・視聴地域、料金・無料体験・契約条件、サービス提供状況・公式URLを再確認してください。
+
+必須ルール:
+1. 公式サイト・公式発表・公式料金ページを最優先し、重要情報を可能な限り異なる公式情報源2〜3件で照合する。
+2. 記事末尾に「## 参考・公式情報」を設け、実際に確認できた公式ページへのMarkdownリンクを2〜3件掲載する。運営主体と確認した内容も短く記す。
+3. 実在を確認できないURL・出典・料金・日程・権利情報を絶対に作らない。公式出典が2件未満なら、確認できたものだけ掲載し、不足を明記する。
+4. 既存リンクのリンク先・内容を確認し、誤リンクや古い情報を修正する。
+5. 変更・終了・未確認の情報は削除するか、未確認・公式発表待ちと明記し、推測で補わない。
+6. 日付と時刻は日本時間（JST）を基本とし、対象シーズン・大会・地域を明記する。
+7. 独自比較・分析は維持する。ただし根拠のない調査・体験談・数値・評価は削除または限定する。
+8. 「情報確認日：YYYY年MM月DD日」を記事末尾に記載する。
+9. H1・Markdown構造・自然な日本語を維持し、記事本文だけを返す。検証レポートやコードブロックは出力しない。
+
+【検証対象記事】
+{article}
+"""
+    response = client.responses.create(
+        model=MODEL,
+        tools=[{"type": "web_search", "search_context_size": "low"}],
+        max_tool_calls=3,
+        input=request,
+    )
+    print_token_usage("발행 직전 최신 정보 재검증", response)
+    revised_article = clean_markdown(response.output_text)
+
+    if len(revised_article) < 500:
+        raise RuntimeError("발행 직전 검증 결과가 올바른 기사 형식이 아닙니다. 게시를 중단합니다.")
+    if not re.search(r"(?m)^##\\s+参考・公式情報", revised_article):
+        raise RuntimeError("공식 출처 섹션이 없어 게시를 중단합니다.")
+    if not re.search(r"https?://", revised_article):
+        raise RuntimeError("검증된 출처 링크가 없어 게시를 중단합니다.")
+
+    print("[검증] 발행 직전 최신 정보 재확인 완료")
+    return revised_article
 
 
 # ==========================================
@@ -502,13 +547,21 @@ def main():
         category
     )
 
-    # 2. 제목 및 설명 추출
+    # 2. 발행 직전 변동 정보 및 공식 출처 재검증
+    article = revalidate_article(
+        client,
+        article,
+        keyword,
+        category
+    )
+
+    # 3. 제목 및 설명 추출
     title = extract_title(client, article)
     description = make_description(article)
 
     print(f"게시글 제목: {title}")
 
-    # 3. 대표 이미지 생성
+    # 4. 대표 이미지 생성
     image_filename = (
         f"{TODAY}-sports-guide-{slug}.jpg"
     )
@@ -523,7 +576,7 @@ def main():
         image_path
     )
 
-    # 4. 게시글 저장
+    # 5. 게시글 저장
     save_post(
         title,
         description,
@@ -533,7 +586,7 @@ def main():
         image_filename
     )
 
-    # 5. 발행 완료 기록
+    # 6. 발행 완료 기록
     mark_as_published(slug)
 
     print("자동 게시글 및 대표 이미지 생성 완료!")
