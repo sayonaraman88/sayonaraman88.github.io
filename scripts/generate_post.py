@@ -198,7 +198,7 @@ def revalidate_article(client, article, keyword, category):
 
     if len(revised_article) < 500:
         raise RuntimeError("발행 직전 검증 결과가 올바른 기사 형식이 아닙니다. 게시를 중단합니다.")
-    if not re.search(r"(?m)^##\\s+参考・公式情報", revised_article):
+    if not re.search(r"(?m)^##\s+参考・公式情報", revised_article):
         raise RuntimeError("공식 출처 섹션이 없어 게시를 중단합니다.")
     if not re.search(r"https?://", revised_article):
         raise RuntimeError("검증된 출처 링크가 없어 게시를 중단합니다.")
